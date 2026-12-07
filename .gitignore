@@ -1,0 +1,5 @@
+.pio/
+src/secrets.h
+keys/
+__pycache__/
+.vscode/
