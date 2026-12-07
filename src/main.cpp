@@ -64,7 +64,7 @@ bool fail(const char *what) {
 bool connectSsh() {
   char b[200], host[64]; int port;
   splitHost(cfg.host, host, sizeof(host), port);
-  snprintf(b, sizeof(b), "Verbinden met %s@%s ...\r\n", cfg.user, cfg.host); termPrint(b);
+  termPrint(tr(S_M_CONNECT, cfg.user, cfg.host).c_str());
   sess = ssh_new();
   if (!sess) return fail("ssh_new");
   ssh_options_set(sess, SSH_OPTIONS_HOST, host);
@@ -86,10 +86,9 @@ bool connectSsh() {
   snprintf(b, sizeof(b), "Host key SHA256:%s\r\n", fpb); termPrint(b); Serial.print(b);
   if (!cfg.hostfp[0]) {
     strlcpy(cfg.hostfp, fpb, sizeof(cfg.hostfp)); saveSettings();
-    termPrint("\e[33m(nieuwe server: hostkey opgeslagen)\e[0m\r\n");
+    termPrint((String("\e[33m") + T(S_M_NEWHOST) + "\e[0m\r\n").c_str());
   } else if (strcmp(fpb, cfg.hostfp)) {
-    termPrint("\e[31mHOSTKEY KLOPT NIET - afgebroken.\e[0m\r\n"
-              "Weet je zeker dat de server veranderd is: BOOT > SSH > Vergeet.\r\n");
+    termPrint((String("\e[31m") + T(S_M_BADHOST) + "\e[0m\r\n" + T(S_M_BADHOST2) + "\r\n").c_str());
     closeSsh(); return false;
   }
 
@@ -121,7 +120,7 @@ bool connectWifi() {
     if (millis() - dot > 500) { dot = millis(); termPrint("."); }
     delay(20);
   }
-  if (WiFi.status() != WL_CONNECTED) { termPrint("\r\n\e[31mWiFi mislukt\e[0m\r\n"); return false; }
+  if (WiFi.status() != WL_CONNECTED) { termPrint((String("\r\n\e[31m") + T(S_M_WIFIFAIL) + "\e[0m\r\n").c_str()); return false; }
   snprintf(b, sizeof(b), " ok, %s\r\n", WiFi.localIP().toString().c_str()); termPrint(b);
   return true;
 }
@@ -216,9 +215,9 @@ void termTask(void *) {
     }
     resetTerm(); appCursor = false; decGfx = false; render();
     if (WiFi.status() != WL_CONNECTED) setState(CS_WIFI);
-    if (WiFi.status() != WL_CONNECTED && !connectWifi()) { waitTap("Tik om opnieuw te proberen\r\n"); continue; }
+    if (WiFi.status() != WL_CONNECTED && !connectWifi()) { waitTap(T(S_M_RETRY)); continue; }
     setState(CS_SSH);
-    if (!connectSsh()) { waitTap("Tik om opnieuw te proberen\r\n"); continue; }
+    if (!connectSsh()) { waitTap(T(S_M_RETRY)); continue; }
     setState(CS_UP);
     Serial.println("[ssh verbonden: typ hier om naar de shell te sturen]");
     char buf[512];
@@ -237,7 +236,7 @@ void termTask(void *) {
     }
     closeSsh();
     if (reconnectReq) continue;
-    waitTap("\r\n\e[33m[verbinding gesloten] tik om opnieuw te verbinden\e[0m\r\n");
+    waitTap((String("\r\n\e[33m") + T(S_M_CLOSED) + "\e[0m\r\n").c_str());
   }
 }
 

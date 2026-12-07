@@ -2,13 +2,13 @@
 #pragma once
 #include <Preferences.h>
 #include "secrets.h"
+#include "lang.h"
 
 #ifndef SSH_CMD
 #define SSH_CMD ""
 #endif
 
 enum Theme : uint8_t { TH_COLOUR, TH_AMBER, TH_GREEN, TH_WHITE, TH_RED, TH_BLUE, NTHEMES };
-const char *const themeNames[NTHEMES] = {"Kleur", "Amber", "Groen", "Wit", "Rood", "Blauw"};
 
 struct Settings {
   uint8_t theme = TH_GREEN;
@@ -45,6 +45,7 @@ void saveExtras() {
   p.putBool("led", ledOn);
   p.putUChar("pal", paletteIdx);
   p.putString("name", devName);
+  p.putUChar("lang", lang);
   p.end();
 }
 
@@ -54,6 +55,7 @@ void loadSettings() {
   ledOn = p.getBool("led", true);
   paletteIdx = p.getUChar("pal", 0);
   devName = cleanName(p.getString("name", "cyd-sshterm").c_str());
+  lang = std::min<uint8_t>(p.getUChar("lang", LANG_NL), NLANGS - 1);
   if (p.getUInt("magic", 0) == CFG_MAGIC && p.getBytesLength("cfg") == sizeof(Settings))
     p.getBytes("cfg", &cfg, sizeof(Settings));
   p.end();

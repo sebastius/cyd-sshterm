@@ -105,6 +105,9 @@ ICONS = {
     "lock":    lock,
     "warn":    lambda P: (P.line([(12, 3.5), (21.5, 20), (2.5, 20), (12, 3.5)], 2),
                           P.line([(12, 9.5), (12, 14)], 2.2), P.circle(12, 17, 1.4, fill=True)),
+    "globe":   lambda P: (P.circle(12, 12, 9, 2),
+                          P.d.ellipse((*P.p(7.5, 3), *P.p(16.5, 21)), outline=255, width=round(2 * P.k)),
+                          P.line([(3.5, 12), (20.5, 12)], 2)),
     "power":   lambda P: (P.arc(12, 13, 7.5, 300, 600, 2.2), P.line([(12, 3.5), (12, 11)], 2.2)),
 }
 

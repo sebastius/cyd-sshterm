@@ -27,10 +27,10 @@ void drawStatus() {
   if (menuOpen) return;
   char left[64], right[32], line[STATUS_COLS + 1];
   switch (connState) {
-    case CS_WIFI: snprintf(left, sizeof(left), " WiFi %s...", cfg.ssid); break;
-    case CS_SSH:  snprintf(left, sizeof(left), " verbinden %s@%s", cfg.user, cfg.host); break;
+    case CS_WIFI: snprintf(left, sizeof(left), T(S_ST_WIFI), cfg.ssid); break;
+    case CS_SSH:  snprintf(left, sizeof(left), T(S_ST_CONNECTING), cfg.user, cfg.host); break;
     case CS_UP:   snprintf(left, sizeof(left), " \x07 %s@%s", cfg.user, cfg.host); break;
-    case CS_DOWN: snprintf(left, sizeof(left), " niet verbonden: tik, of BOOT = menu"); break;
+    case CS_DOWN: snprintf(left, sizeof(left), "%s", T(S_ST_DOWN)); break;
   }
   int rp = 0;
   if (connState == CS_UP) {
@@ -38,7 +38,7 @@ void drawStatus() {
     rp += snprintf(right + rp, sizeof(right) - rp, "%lu:%02lu  ", m / 60, m % 60);
   }
   if (WiFi.status() == WL_CONNECTED) snprintf(right + rp, sizeof(right) - rp, "%ddBm ", (int)WiFi.RSSI());
-  else snprintf(right + rp, sizeof(right) - rp, "geen wifi ");
+  else snprintf(right + rp, sizeof(right) - rp, "%s", T(S_ST_NOWIFI));
   int ll = strlen(left), rl = strlen(right);
   if (ll + rl > STATUS_COLS) ll = STATUS_COLS - rl;
   memset(line, ' ', STATUS_COLS); line[STATUS_COLS] = 0;
@@ -134,9 +134,14 @@ void waitTouchRelease() { int x, y; unsigned long t = millis(); while (millis() 
 // ---------- BOOT button (GPIO0, low when pressed) ----------
 bool bootPressed() {
   if (simBoot) { simBoot = false; return true; }
-  static bool was = false; static unsigned long since = 0;
+  // A press counts once IO0 has been low for 40 ms in a row. Opening the serial port can pull
+  // IO0 low for a moment through the auto-reset circuit (DTR on, RTS off); that must not count.
+  static bool pressed = false; static unsigned long since = 0; static bool last = false;
   bool down = digitalRead(0) == LOW;
-  if (down != was && millis() - since > 30) { was = down; since = millis(); return down; }
+  if (down != last) { last = down; since = millis(); }
+  if (millis() - since < 40) return false;
+  if (down && !pressed) { pressed = true; return true; }
+  if (!down) pressed = false;
   return false;
 }
 
@@ -188,7 +193,7 @@ void uiTitle(const char *t, const Icon *icon = nullptr) {
   int x = 6;
   if (icon) { uiIcon(*icon, 6, 4, uiFg()); x = 28; }
   uiText(t, x, 12, uiFg(), ML_DATUM);
-  uiText("BOOT: sluiten", 314, 12, uiMid(), MR_DATUM, 1);
+  uiText(T(S_BOOT_CLOSE), 314, 12, uiMid(), MR_DATUM, 1);
   tft.drawFastHLine(6, 24, 308, uiDim());
 }
 
@@ -216,6 +221,7 @@ uint8_t openTheme, openFont;    // to see on close what changed
 
 // main page: four tiles
 const Rect mDisp = {6, 30, 151, 82}, mWifi = {163, 30, 151, 82}, mSsh = {6, 116, 151, 82}, mKey = {163, 116, 151, 82};
+const Rect mLang = {168, 2, 58, 20};   // language switch in the title bar
 const Rect mReconnect = {6, 204, 151, 32}, mClose = {163, 204, 151, 32};   // same columns as the tiles
 // display page
 const Rect dTheme[NTHEMES] = {{62, 30, 82, 30}, {147, 30, 82, 30}, {232, 30, 82, 30},
@@ -235,29 +241,30 @@ String nets[MAXNETS]; int netRssi[MAXNETS]; bool netLock[MAXNETS]; int nNets = 0
 Rect scanRow(int i) { return {6, 30 + i * 29, 308, 26}; }
 
 void drawMain() {
-  uiTitle("Instellingen", &IC_GEAR);
-  uiTile(mDisp, IC_DISPLAY_L, "Weergave", String(themeNames[cfg.theme]) + "  " + termFonts[cfg.font].name,
-         String("licht ") + cfg.bright + "%, led " + (ledOn ? "aan" : "uit"));
+  uiTitle(T(S_SETTINGS), &IC_GEAR);
+  uiButton(mLang, langCodes[lang], false, MC_DATUM, &IC_GLOBE);
+  uiTile(mDisp, IC_DISPLAY_L, T(S_DISPLAY), String(themeName(cfg.theme)) + "  " + termFonts[cfg.font].name,
+         tr(S_DISP_SUB, cfg.bright, T(ledOn ? S_ON : S_OFF)));
   bool up = WiFi.status() == WL_CONNECTED;
   uiTile(mWifi, IC_WIFI_L, "WiFi", cfg.ssid,
-         up ? WiFi.localIP().toString() + " " + WiFi.RSSI() + "dBm" : String("niet verbonden"));
+         up ? WiFi.localIP().toString() + " " + WiFi.RSSI() + "dBm" : String(T(S_NOT_CONNECTED)));
   String cmd = strlen(cfg.cmd) ? String(cfg.cmd) : String("shell");
   int sl = cmd.lastIndexOf('/');
   if (sl >= 0) cmd = cmd.substring(sl + 1);
   uiTile(mSsh, IC_TERM_L, "SSH", String(cfg.user) + "@" + cfg.host, cmd);
-  uiTile(mKey, IC_KEY_L, "Sleutel", devName, "ed25519, QR");
-  uiButton(mReconnect, "Opnieuw verbinden", false, MC_DATUM, &IC_REFRESH);
-  uiButton(mClose, "Sluiten", false, MC_DATUM, &IC_CLOSE);
+  uiTile(mKey, IC_KEY_L, T(S_KEY), devName, "ed25519, QR");
+  uiButton(mReconnect, T(S_RECONNECT), false, MC_DATUM, &IC_REFRESH);
+  uiButton(mClose, T(S_CLOSE), false, MC_DATUM, &IC_CLOSE);
 }
 
 // display page: theme, font, palette, backlight, led
 void drawDisp() {
-  uiTitle("Weergave", &IC_DISPLAY);
+  uiTitle(T(S_DISPLAY), &IC_DISPLAY);
   char b[48];
-  uiRowLabel(IC_THEME, "Thema", 30, 64);
-  for (int i = 0; i < NTHEMES; i++) uiButton(dTheme[i], themeNames[i], cfg.theme == i);
+  uiRowLabel(IC_THEME, T(S_THEME), 30, 64);
+  for (int i = 0; i < NTHEMES; i++) uiButton(dTheme[i], themeName(i), cfg.theme == i);
 
-  uiRowLabel(IC_FONT, "Font", 98, 30);
+  uiRowLabel(IC_FONT, T(S_FONT), 98, 30);
   uiButton(dFontL, "<"); uiButton(dFontR, ">");
   // preview: a bit of text in the real font at its real size, with name and grid size below it
   const TermFont &f = termFonts[cfg.font];
@@ -272,7 +279,7 @@ void drawDisp() {
   uiText(b, 188, 127, uiMid(), BC_DATUM, 1, outBg(DEF_BG));
 
   // palette: name and the 16 colours (only used by the "Kleur" theme)
-  uiRowLabel(IC_SWATCH, "Palet", 132, 30);
+  uiRowLabel(IC_SWATCH, T(S_PALETTE), 132, 30);
   if (cfg.theme == TH_COLOUR) {
     uiButton(dPalL, "<"); uiButton(dPalR, ">");
     uiText(paletteNames[paletteIdx], 188, 134, uiFg(), TC_DATUM, 1);
@@ -282,17 +289,17 @@ void drawDisp() {
       if (c == palettes[paletteIdx][0]) tft.drawRect(108 + i * 10, 146, 9, 12, uiMid());   // background-coloured swatch
     }
   } else {
-    uiText("alleen bij thema Kleur", 188, 148, uiMid(), MC_DATUM);
+    uiText(T(S_PAL_ONLY), 188, 148, uiMid(), MC_DATUM);
   }
 
-  uiRowLabel(IC_SUN, "Backlight", 166, 30);
+  uiRowLabel(IC_SUN, T(S_BACKLIGHT), 166, 30);
   uiButton(dBriL, "-"); uiButton(dBriR, "+");
   snprintf(b, sizeof(b), "%d%%", cfg.bright);
   uiText(b, 126, 182, uiFg(), MC_DATUM);
-  uiButton(dLed, ledOn ? "LED aan" : "LED uit", ledOn, MC_DATUM, &IC_BULB);
+  uiButton(dLed, T(ledOn ? S_LED_ON : S_LED_OFF), ledOn, MC_DATUM, &IC_BULB);
 
-  uiButton(mReconnect, "Terug", false, MC_DATUM, &IC_BACK);   // same 50/50 split as the main page
-  uiButton(mClose, "Sluiten", false, MC_DATUM, &IC_CLOSE);
+  uiButton(mReconnect, T(S_BACK), false, MC_DATUM, &IC_BACK);   // same 50/50 split as the main page
+  uiButton(mClose, T(S_CLOSE), false, MC_DATUM, &IC_CLOSE);
 }
 
 void drawField(const Rect &r, const char *label, const String &value) {
@@ -312,21 +319,21 @@ void drawBars(int x, int y, int rssi, uint16_t bg) {
 
 void drawWifi() {
   uiTitle("WiFi", &IC_WIFI);
-  drawField(wSsid, "netwerk (tik om te typen)", ed.ssid);
-  uiButton(wScan, "Zoek", false, MC_DATUM, &IC_SEARCH);
-  drawField(fRow[1], "wachtwoord", strlen(ed.pass) ? String(std::string(strlen(ed.pass), '*').c_str()) : String("(geen)"));
+  drawField(wSsid, T(S_W_NETWORK), ed.ssid);
+  uiButton(wScan, T(S_W_SEARCH), false, MC_DATUM, &IC_SEARCH);
+  drawField(fRow[1], T(S_W_PASSWORD), strlen(ed.pass) ? String(std::string(strlen(ed.pass), '*').c_str()) : String(T(S_W_NONE)));
   bool up = WiFi.status() == WL_CONNECTED;
-  String s = up ? "Verbonden, " + WiFi.localIP().toString() : String("Niet verbonden");
+  String s = up ? T(S_W_CONNECTED) + WiFi.localIP().toString() : String(T(S_W_DISCONNECTED));
   uiIcon(IC_WIFI, 8, 106, up ? uiFg() : uiMid());
   uiText(fit(s, 220).c_str(), 30, 114, up ? uiFg() : uiMid(), ML_DATUM);
   if (up) drawBars(312, 106, WiFi.RSSI(), TFT_BLACK);
-  uiButton(bBack, "Terug", false, MC_DATUM, &IC_BACK);
-  uiButton(bSave, "Opslaan", false, MC_DATUM, &IC_CHECK);
+  uiButton(bBack, T(S_BACK), false, MC_DATUM, &IC_BACK);
+  uiButton(bSave, T(S_SAVE), false, MC_DATUM, &IC_CHECK);
 }
 
 void drawScan() {
-  uiTitle("Netwerk kiezen", &IC_SEARCH);
-  uiText("Zoeken...", 160, 120, uiFg(), MC_DATUM);
+  uiTitle(T(S_W_CHOOSE), &IC_SEARCH);
+  uiText(T(S_W_SEARCHING), 160, 120, uiFg(), MC_DATUM);
   if (WiFi.getMode() == WIFI_OFF) WiFi.mode(WIFI_STA);
   int n = WiFi.scanNetworks();
   nNets = 0;
@@ -340,32 +347,32 @@ void drawScan() {
   }
   WiFi.scanDelete();
   tft.fillRect(0, 26, 320, 214, TFT_BLACK);
-  if (!nNets) uiText("Geen netwerken gevonden", 160, 110, uiFg(), MC_DATUM);
+  if (!nNets) uiText(T(S_W_NOTHING), 160, 110, uiFg(), MC_DATUM);
   for (int i = 0; i < nNets; i++) {
     Rect r = scanRow(i);
     uiButton(r, fit(nets[i], 220).c_str(), false, ML_DATUM);
     if (netLock[i]) uiIcon(IC_LOCK, r.x + r.w - 52, r.y + 5, uiMid(), uiDim());
     drawBars(r.x + r.w - 8, r.y + 6, netRssi[i], uiDim());
   }
-  uiButton(bBack, "Terug", false, MC_DATUM, &IC_BACK);
+  uiButton(bBack, T(S_BACK), false, MC_DATUM, &IC_BACK);
 }
 
 void drawSsh() {
   uiTitle("SSH", &IC_TERM);
-  drawField(fRow[0], "host (eventueel host:poort)", ed.host);
-  drawField(fRow[1], "gebruiker", ed.user);
-  drawField(fRow[2], "commando (leeg = shell)", strlen(ed.cmd) ? ed.cmd : "(shell)");
-  drawField(hFp, "hostkey (ed25519, SHA256)", strlen(ed.hostfp) ? ed.hostfp : "(bij verbinden opgeslagen)");
-  uiButton(hForget, "Vergeet", false, MC_DATUM, &IC_TRASH);
-  drawField(fRow[4], "naam van dit board (hostname, sleutelcommentaar)", edName);
-  uiButton(bBack, "Terug", false, MC_DATUM, &IC_BACK);
-  uiButton(bSave, "Opslaan", false, MC_DATUM, &IC_CHECK);
+  drawField(fRow[0], T(S_S_HOST), ed.host);
+  drawField(fRow[1], T(S_S_USER), ed.user);
+  drawField(fRow[2], T(S_S_CMD), strlen(ed.cmd) ? ed.cmd : "(shell)");
+  drawField(hFp, T(S_S_HOSTKEY), strlen(ed.hostfp) ? ed.hostfp : T(S_S_HOSTKEY_NONE));
+  uiButton(hForget, T(S_S_FORGET), false, MC_DATUM, &IC_TRASH);
+  drawField(fRow[4], T(S_S_NAME), edName);
+  uiButton(bBack, T(S_BACK), false, MC_DATUM, &IC_BACK);
+  uiButton(bSave, T(S_SAVE), false, MC_DATUM, &IC_CHECK);
 }
 
 // The public key over the serial port, between marker lines so it is easy to find and copy.
 bool sendPublicKey() {
   String pub = publicKeyLine();
-  Serial.printf("\n[publieke sleutel]\n%s\n", pub.c_str());
+  Serial.printf("\n%s\n%s\n", T(S_M_PUBKEY), pub.c_str());
   return pub.length() > 0;
 }
 
@@ -386,9 +393,9 @@ void drawQr(esp_qrcode_handle_t q) {             // called by esp_qrcode_generat
 }
 
 void drawKey() {
-  uiTitle((String("Sleutel van ") + devName).c_str(), &IC_KEY);
+  uiTitle(tr(S_Y_TITLE, devName.c_str()).c_str(), &IC_KEY);
   String pub = publicKeyLine();
-  if (!pub.length()) uiText("Sleutel onleesbaar", 160, 110, uiFg(), MC_DATUM);
+  if (!pub.length()) uiText(T(S_Y_UNREADABLE), 160, 110, uiFg(), MC_DATUM);
   else {
     esp_qrcode_config_t qc = ESP_QRCODE_CONFIG_DEFAULT();
     qc.display_func = drawQr; qc.max_qrcode_version = 10; qc.qrcode_ecc_level = ESP_QRCODE_ECC_LOW;
@@ -397,31 +404,22 @@ void drawKey() {
     const int x0 = 184, per = 21;
     for (int i = 0, y = 32; i < (int)pub.length(); i += per, y += 11)
       uiText(pub.substring(i, i + per).c_str(), x0, y, uiFg(), TL_DATUM, 1);
-    uiText("Scan de code, of", x0, 150, uiMid(), TL_DATUM, 1);
-    uiText("stuur hem via de", x0, 161, uiMid(), TL_DATUM, 1);
-    uiText("seriele poort.", x0, 172, uiMid(), TL_DATUM, 1);
+    uiText(T(S_Y_HINT1), x0, 150, uiMid(), TL_DATUM, 1);
+    uiText(T(S_Y_HINT2), x0, 161, uiMid(), TL_DATUM, 1);
+    uiText(T(S_Y_HINT3), x0, 172, uiMid(), TL_DATUM, 1);
   }
   if (keyMsg.length()) uiText(fit(keyMsg, 308).c_str(), 6, 190, uiFg(), ML_DATUM);
-  uiButton(kBack, "Terug", false, MC_DATUM, &IC_BACK);
-  uiButton(kSend, "Stuur pubkey", false, MC_DATUM, &IC_SEND);
-  uiButton(kNew, "Nieuw", false, MC_DATUM, &IC_PLUS);
+  uiButton(kBack, T(S_BACK), false, MC_DATUM, &IC_BACK);
+  uiButton(kSend, T(S_Y_SEND), false, MC_DATUM, &IC_SEND);
+  uiButton(kNew, T(S_Y_NEW), false, MC_DATUM, &IC_PLUS);
 }
 
 void drawKeyNew() {
-  uiTitle("Nieuwe sleutel maken?", &IC_WARN);
-  const char *t[] = {
-    "Het board maakt een nieuw ed25519-",
-    "sleutelpaar. De huidige sleutel is",
-    "daarna weg: servers die alleen de",
-    "oude kennen, laten je niet meer in.",
-    "",
-    "De huidige verbinding blijft open.",
-    "Zet de nieuwe publieke sleutel in",
-    "~/.ssh/authorized_keys op de server.",
-  };
+  uiTitle(T(S_N_TITLE), &IC_WARN);
+  const char *t[] = {T(S_N_1), T(S_N_2), T(S_N_3), T(S_N_4), "", T(S_N_5), T(S_N_6), T(S_N_7)};
   for (int i = 0; i < 8; i++) uiText(t[i], 10, 34 + i * 20, uiFg());
-  uiButton(cNo, "Annuleer", false, MC_DATUM, &IC_CLOSE);
-  uiButton(cYes, "Maak nieuwe", false, MC_DATUM, &IC_KEY);
+  uiButton(cNo, T(S_CANCEL), false, MC_DATUM, &IC_CLOSE);
+  uiButton(cYes, T(S_N_MAKE), false, MC_DATUM, &IC_KEY);
 }
 
 // ---------- on-screen keyboard ----------
@@ -462,8 +460,8 @@ String kbdLabelOf(int row, int k) {
     if (k == 0) return kbdMode == 0 ? "Shift" : kbdMode == 1 ? "SHIFT" : kbdMode == 2 ? "#+=" : "123";
     if (k == n + 1) return "<-";
     return String(kRows[kbdMode][2][k - 1]); }
-  if (row == 3) { if (k == 0) return kbdMode < 2 ? "123" : "abc"; if (k == 1) return "spatie"; return String(kRow4[k - 2]); }
-  return k == 0 ? "Annuleer" : "OK";
+  if (row == 3) { if (k == 0) return kbdMode < 2 ? "123" : "abc"; if (k == 1) return T(S_KB_SPACE); return String(kRow4[k - 2]); }
+  return k == 0 ? T(S_CANCEL) : "OK";
 }
 void drawKbdKeys() {
   tft.fillRect(0, 40, 320, 200, TFT_BLACK);
@@ -520,7 +518,8 @@ void closeMenu();
 void menuTouch(int x, int y) {
   switch (page) {
     case P_MAIN:
-      if (mDisp.hit(x, y)) { page = P_DISP; drawPage(); }
+      if (mLang.hit(x, y)) { lang = (lang + 1) % NLANGS; saveExtras(); drawPage(); }
+      else if (mDisp.hit(x, y)) { page = P_DISP; drawPage(); }
       else if (mWifi.hit(x, y)) { ed = cfg; page = P_WIFI; drawPage(); }
       else if (mSsh.hit(x, y)) { ed = cfg; strlcpy(edName, devName.c_str(), sizeof(edName)); page = P_SSH; drawPage(); }
       else if (mKey.hit(x, y)) { keyMsg = ""; page = P_KEY; drawPage(); }
@@ -542,8 +541,8 @@ void menuTouch(int x, int y) {
       break;
     case P_WIFI:
       if (wScan.hit(x, y)) { page = P_SCAN; drawPage(); }
-      else if (wSsid.hit(x, y)) openKbd("WiFi-netwerk (SSID)", ed.ssid, sizeof(ed.ssid));
-      else if (fRow[1].hit(x, y)) openKbd("WiFi-wachtwoord", ed.pass, sizeof(ed.pass));
+      else if (wSsid.hit(x, y)) openKbd(T(S_K_SSID), ed.ssid, sizeof(ed.ssid));
+      else if (fRow[1].hit(x, y)) openKbd(T(S_K_PASS), ed.pass, sizeof(ed.pass));
       else if (bBack.hit(x, y)) { page = P_MAIN; drawPage(); }
       else if (bSave.hit(x, y)) {
         wifiChanged = strcmp(ed.ssid, cfg.ssid) || strcmp(ed.pass, cfg.pass);
@@ -556,17 +555,17 @@ void menuTouch(int x, int y) {
         strlcpy(ed.ssid, nets[i].c_str(), sizeof(ed.ssid));
         if (!netLock[i]) ed.pass[0] = 0;
         page = P_WIFI; drawPage();
-        if (netLock[i]) openKbd("WiFi-wachtwoord", ed.pass, sizeof(ed.pass));
+        if (netLock[i]) openKbd(T(S_K_PASS), ed.pass, sizeof(ed.pass));
         return;
       }
       if (bBack.hit(x, y)) { page = P_WIFI; drawPage(); }
       break;
     case P_SSH:
-      if (fRow[0].hit(x, y)) openKbd("SSH-host (host of host:poort)", ed.host, sizeof(ed.host));
-      else if (fRow[1].hit(x, y)) openKbd("SSH-gebruiker", ed.user, sizeof(ed.user));
-      else if (fRow[2].hit(x, y)) openKbd("Commando na inloggen (leeg = shell)", ed.cmd, sizeof(ed.cmd));
+      if (fRow[0].hit(x, y)) openKbd(T(S_K_HOST), ed.host, sizeof(ed.host));
+      else if (fRow[1].hit(x, y)) openKbd(T(S_K_USER), ed.user, sizeof(ed.user));
+      else if (fRow[2].hit(x, y)) openKbd(T(S_K_CMD), ed.cmd, sizeof(ed.cmd));
       else if (hForget.hit(x, y)) { ed.hostfp[0] = 0; drawPage(); }
-      else if (fRow[4].hit(x, y)) openKbd("Naam van dit board (letters, cijfers, -)", edName, sizeof(edName));
+      else if (fRow[4].hit(x, y)) openKbd(T(S_K_NAME), edName, sizeof(edName));
       else if (bBack.hit(x, y)) { page = P_MAIN; drawPage(); }
       else if (bSave.hit(x, y)) {
         if (strcmp(ed.host, cfg.host)) ed.hostfp[0] = 0;   // another server: its key is learned on first connect
@@ -581,7 +580,7 @@ void menuTouch(int x, int y) {
     case P_KEY:
       if (kBack.hit(x, y)) { page = P_MAIN; drawPage(); }
       else if (kSend.hit(x, y)) {
-        keyMsg = sendPublicKey() ? "Verstuurd via de seriele poort." : "Sleutel onleesbaar.";
+        keyMsg = sendPublicKey() ? T(S_Y_SENT) : T(S_Y_UNREADABLE);
         tft.fillRect(0, 184, 320, 20, TFT_BLACK);
         uiText(keyMsg.c_str(), 4, 188, uiFg());
       }
@@ -590,8 +589,8 @@ void menuTouch(int x, int y) {
     case P_KEYNEW:
       if (cNo.hit(x, y)) { page = P_KEY; drawPage(); }
       else if (cYes.hit(x, y)) {
-        uiTitle("Sleutel maken..."); uiText("Even geduld", 160, 120, uiFg(), MC_DATUM);
-        keyMsg = generateKey() ? "Nieuwe sleutel gemaakt en opgeslagen." : "Mislukt: oude sleutel behouden.";
+        uiTitle(T(S_Y_MAKING)); uiText(T(S_Y_WAIT), 160, 120, uiFg(), MC_DATUM);
+        keyMsg = generateKey() ? T(S_Y_MADE) : T(S_Y_FAILED);
         page = P_KEY; drawPage();
       }
       break;

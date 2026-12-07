@@ -12,7 +12,7 @@ the bar tab system of hackerspace RevSpace, at a table.
 |---|---|---|---|
 | ![](docs/terminal-kleur.png) | ![](docs/terminal-amber.png) | ![](docs/terminal-groen.png) | ![](docs/terminal-wit.png) |
 
-*RevBank's help screen, taken from the board over serial. The user interface is in Dutch.*
+*RevBank's help screen, taken from the board over serial.*
 
 ## Features
 
@@ -26,6 +26,7 @@ the bar tab system of hackerspace RevSpace, at a table.
 - **Six themes**: full colour, or phosphor-style amber, green, white, red or blue.
   The colour theme has four palettes: VGA, xterm, Tango and Solarized.
 - **Status bar**: connection, connected time and Wi-Fi signal strength.
+- **Dutch or English** user interface, switched with the globe button in the settings menu.
 - **Settings menu** behind the **BOOT** button: display, Wi-Fi (with a network scan),
   SSH (host, user, command, pinned host key, the board's own name) and the key.
   Text is entered with an on-screen keyboard. Everything is kept in flash.
@@ -36,7 +37,7 @@ the bar tab system of hackerspace RevSpace, at a table.
 - **Keyboard over USB serial**: type on your computer and it goes to the SSH session.
   Enter sends CR; arrow keys follow the server's cursor key mode.
 
-![Display settings](docs/menu-weergave.png)
+![Display settings](docs/menu-display.png)
 
 ## Hardware
 
@@ -73,6 +74,10 @@ PlatformIO with the Arduino framework (core 3.x). Libraries: TFT_eSPI and LibSSH
   It corrects this panel's read-back, which arrives one byte late.
 - `tools/mkfonts.py`: builds `src/fonts.h` from X11 misc-fixed and the Linux console VGA fonts.
 - `tools/mkicons.py`: draws the menu icons and writes `src/icons.h` (4-bit anti-aliased).
+
+All user interface texts are in `src/lang.h`, one line per text with the Dutch and the
+English version side by side. Another language needs one more column there and an entry in the
+language list at the bottom of that file.
 
 ## Table stand
 
